@@ -618,9 +618,24 @@ def build_3d_cluster_constellation_fig(
             )
         )
 
-    # Core 3D nodes (dim non-selected clusters when spotlight_cid is active)
-    node_opacities = [
-        1.0 if (spotlight_cid is None or int(c_ids[i]) == spotlight_cid) else 0.18
+    # Core 3D nodes (Scatter3d requires scalar marker.opacity; use per-node RGBA colors for spotlight dimming)
+    def hex_to_rgba_3d(hex_col: str, alpha: float) -> str:
+        h = hex_col.lstrip("#")
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        return f"rgba({r}, {g}, {b}, {alpha:.3f})"
+
+    node_colors_rgba = [
+        hex_to_rgba_3d(
+            CLUSTER_PALETTE[(int(c_ids[i]) - 1) % len(CLUSTER_PALETTE)],
+            1.0 if (spotlight_cid is None or int(c_ids[i]) == spotlight_cid) else 0.18,
+        )
+        for i in range(len(labels))
+    ]
+    node_line_colors = [
+        hex_to_rgba_3d(
+            "#facc15" if outliers[i] else "#ffffff",
+            1.0 if (spotlight_cid is None or int(c_ids[i]) == spotlight_cid) else 0.18,
+        )
         for i in range(len(labels))
     ]
     node_texts = [
@@ -641,11 +656,11 @@ def build_3d_cluster_constellation_fig(
             textfont=dict(size=11, color="#f8fafc"),
             marker=dict(
                 size=core_sizes,
-                opacity=node_opacities,
-                color=[CLUSTER_PALETTE[(cid - 1) % len(CLUSTER_PALETTE)] for cid in c_ids],
+                opacity=0.96,
+                color=node_colors_rgba,
                 symbol=["diamond" if outliers[i] else "circle" for i in range(len(labels))],
                 line=dict(
-                    color=["#facc15" if outliers[i] else "#ffffff" for i in range(len(labels))],
+                    color=node_line_colors,
                     width=2,
                 ),
             ),
