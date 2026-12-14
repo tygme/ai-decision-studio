@@ -1,0 +1,4 @@
+Q4 Architecture Memo:
+- Primary inference runs locally on Apple Silicon MPS.
+- Priority bottleneck: East region Model_A inventory restock lead time is 14 days.
+- Action item: Shift 15% buffer stock to South and East hubs before January.

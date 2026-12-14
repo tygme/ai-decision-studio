@@ -1,0 +1,21 @@
+RIGGING2_With_Original Names
+,,,,,,,,
+SEMANTIC,,,,,,,,
+16,8,1,1,,,,,
+,cost,turbulence,vortex formation,energy losses,erosion,laminar_flow,rate_of_flow,air_pockets
+Metal Vel.,0,8,1,2,5,-2,0,3
+Sprue ht. ,3,8,1,0,3,0,0,3
+Flask ht.,3,7,1,0,3,0,0,3
+Pouring cup,2,7,8,0,6,-7,3,4
+Pouring basin,8,-7,-4,1,-2,3,0,-1
+Pour amt.,3,0,-5,0,3,0,0,0
+1-shot pour,-5,-5,-3,0,0,0,0,0
+Sprue well,5,-5,-4,0,-3,3,-2,-5
+Sprue area,4,-3,-2,0,-1,4,-2,-3
+Smooth basin surfaces,3,-4,-4,-3,-5,5,3,-3
+Basin near edge,2,-1,-1,-2,-4,4,0,0
+Round Sprue,0,0,0,0,-3,0,0,0
+Square Sprue,2,0,-8,0,0,0,0,0
+Basin Depth,-3,0,0,0,-2,0,0,0
+Taper amt.,0,-5,0,0,-5,5,3,-5
+Pour time,1,0,0,0,0,0,0,0
