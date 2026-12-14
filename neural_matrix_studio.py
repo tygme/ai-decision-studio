@@ -556,6 +556,7 @@ def build_3d_cluster_constellation_fig(
     show_halos: bool,
     title_str: str,
     chart_height: int = 580,
+    spotlight_cid: int | None = None,
 ) -> go.Figure:
     """Build a 3D rotatable SVD cluster & outlier constellation with radius spheres & connection edges."""
     coords = cl_res["coords_3d"]
@@ -617,18 +618,30 @@ def build_3d_cluster_constellation_fig(
             )
         )
 
-    # Core 3D nodes
+    # Core 3D nodes (dim non-selected clusters when spotlight_cid is active)
+    node_opacities = [
+        1.0 if (spotlight_cid is None or int(c_ids[i]) == spotlight_cid) else 0.18
+        for i in range(len(labels))
+    ]
+    node_texts = [
+        (f"{lbl} ★" if outliers[i] else lbl)
+        if (spotlight_cid is None or int(c_ids[i]) == spotlight_cid)
+        else ""
+        for i, lbl in enumerate(labels)
+    ]
+
     fig.add_trace(
         go.Scatter3d(
             x=coords[:, 0],
             y=coords[:, 1],
             z=coords[:, 2],
             mode="markers+text",
-            text=[f"{lbl} ★" if outliers[i] else lbl for i, lbl in enumerate(labels)],
+            text=node_texts,
             textposition="top center",
             textfont=dict(size=11, color="#f8fafc"),
             marker=dict(
                 size=core_sizes,
+                opacity=node_opacities,
                 color=[CLUSTER_PALETTE[(cid - 1) % len(CLUSTER_PALETTE)] for cid in c_ids],
                 symbol=["diamond" if outliers[i] else "circle" for i in range(len(labels))],
                 line=dict(
@@ -670,6 +683,7 @@ def build_2d_cluster_plane_fig(
     radius_threshold: float,
     title_str: str,
     chart_height: int = 500,
+    spotlight_cid: int | None = None,
 ) -> go.Figure:
     """
     Build a 2D cluster plane (Latent Mode 1 vs. Latent Mode 2) synchronized with
@@ -702,16 +716,16 @@ def build_2d_cluster_plane_fig(
     theta_ring = np.linspace(0, 2 * np.pi, 72)
 
     for cid in unique_cids:
+        is_focused = (spotlight_cid is None or cid == spotlight_cid)
+        alpha_scale = 1.0 if is_focused else 0.16
         member_idx = [i for i, c in enumerate(c_ids) if int(c) == cid]
         pts = coords_2d[member_idx]
         col_hex = CLUSTER_PALETTE[(cid - 1) % len(CLUSTER_PALETTE)]
         centroid = np.mean(pts, axis=0)
 
-        # Compute enclosing radius around cluster centroid so every member sits comfortably inside
         dists_from_c = np.linalg.norm(pts - centroid, axis=1)
         enclosing_r = float(np.max(dists_from_c)) + 0.13 if len(member_idx) > 1 else max(0.14, radius_threshold * 0.38)
 
-        # Dashed enclosing boundary circle around the cluster
         ring_x = centroid[0] + enclosing_r * np.cos(theta_ring)
         ring_y = centroid[1] + enclosing_r * np.sin(theta_ring)
         fig.add_trace(
@@ -720,8 +734,8 @@ def build_2d_cluster_plane_fig(
                 y=ring_y,
                 mode="lines",
                 fill="toself" if len(member_idx) < 3 else None,
-                fillcolor=hex_to_rgba(col_hex, 0.12) if len(member_idx) < 3 else None,
-                line=dict(color=hex_to_rgba(col_hex, 0.72), width=1.8, dash="dot"),
+                fillcolor=hex_to_rgba(col_hex, 0.14 * alpha_scale) if len(member_idx) < 3 else None,
+                line=dict(color=hex_to_rgba(col_hex, 0.78 * alpha_scale), width=2.4 if (spotlight_cid == cid) else 1.8, dash="dot"),
                 hoverinfo="skip",
                 showlegend=False,
             )
@@ -795,19 +809,28 @@ def build_2d_cluster_plane_fig(
     max_m = float(np.max(mags)) if np.max(mags) > 1e-9 else 1.0
     node_sizes = 13.0 + 20.0 * (mags / max_m)
 
+    node_2d_opacities = [
+        1.0 if (spotlight_cid is None or int(c_ids[i]) == spotlight_cid) else 0.18
+        for i in range(len(labels))
+    ]
+    node_2d_texts = [
+        (f"[C{c_ids[i]}] {labels[i]} ★" if outliers[i] else f"[C{c_ids[i]}] {labels[i]}")
+        if (spotlight_cid is None or int(c_ids[i]) == spotlight_cid)
+        else ""
+        for i in range(len(labels))
+    ]
+
     fig.add_trace(
         go.Scatter(
             x=coords_2d[:, 0],
             y=coords_2d[:, 1],
             mode="markers+text",
-            text=[
-                f"[C{c_ids[i]}] {labels[i]} ★" if outliers[i] else f"[C{c_ids[i]}] {labels[i]}"
-                for i in range(len(labels))
-            ],
+            text=node_2d_texts,
             textposition="top center",
             textfont=dict(size=11, color="#f8fafc"),
             marker=dict(
                 size=node_sizes,
+                opacity=node_2d_opacities,
                 color=[CLUSTER_PALETTE[(int(cid) - 1) % len(CLUSTER_PALETTE)] for cid in c_ids],
                 symbol=["diamond" if outliers[i] else "circle" for i in range(len(labels))],
                 line=dict(
@@ -2803,8 +2826,10 @@ with analysis_container:
         with cl_hdr1:
             st.subheader("🧬 3D Rotatable Cluster Constellations, Dendrograms & Outlier Explorer")
         with cl_hdr2:
-            if st.button("🎯 Reset 3D Views", use_container_width=True, key=f"rst_cl_{model_slug}", help="Snap all 3D constellations, dendrograms, and biplots back to default isometric framing."):
+            if st.button("🎯 Reset 3D Views", use_container_width=True, key=f"rst_cl_{model_slug}", help="Snap all 3D constellations, dendrograms, and biplots back to default isometric framing and clear cluster filters."):
                 st.session_state[cam_reset_key] += 1
+                st.session_state.pop(f"spot_row_cl_{model_slug}", None)
+                st.session_state.pop(f"spot_col_cl_{model_slug}", None)
                 st.rerun()
         with cl_hdr3:
             log_cluster_clicked = st.button("📌 Log Clustering", use_container_width=True, key=f"log_cl_{model_slug}")
@@ -2886,6 +2911,97 @@ with analysis_container:
         ck3.metric("Output Column Clusters", f"{n_col_clusters}")
         ck4.metric("Output Column Outliers", f"{n_col_outliers}")
 
+        # Interactive Cluster Spotlight Filter Bar
+        row_cids_sorted = sorted(set(int(c) for c in row_cl["cluster_ids"]))
+        col_cids_sorted = sorted(set(int(c) for c in col_cl["cluster_ids"]))
+        row_filter_opts = ["All Input Clusters (No Filter)"] + [
+            f"Cluster #{cid} ({int(np.sum(row_cl['cluster_ids'] == cid))} inputs)" for cid in row_cids_sorted
+        ]
+        col_filter_opts = ["All Output Groups (No Filter)"] + [
+            f"Group #{cid} ({int(np.sum(col_cl['cluster_ids'] == cid))} outputs)" for cid in col_cids_sorted
+        ]
+
+        flt1, flt2 = st.columns(2, gap="large")
+        with flt1:
+            sel_row_filter = st.selectbox(
+                "🔍 Spotlight Input Row Cluster",
+                row_filter_opts,
+                key=f"spot_row_cl_{model_slug}",
+            )
+        with flt2:
+            sel_col_filter = st.selectbox(
+                "🔍 Spotlight Output Column Group",
+                col_filter_opts,
+                key=f"spot_col_cl_{model_slug}",
+            )
+
+        spot_r_cid = (
+            int(sel_row_filter.split("#")[1].split(" ")[0])
+            if sel_row_filter.startswith("Cluster #")
+            else None
+        )
+        spot_c_cid = (
+            int(sel_col_filter.split("#")[1].split(" ")[0])
+            if sel_col_filter.startswith("Group #")
+            else None
+        )
+
+        if spot_r_cid is not None or spot_c_cid is not None:
+            sub_r_idx = [i for i in range(n_rows) if spot_r_cid is None or int(row_cl["cluster_ids"][i]) == spot_r_cid]
+            sub_c_idx = [j for j in range(n_cols) if spot_c_cid is None or int(col_cl["cluster_ids"][j]) == spot_c_cid]
+            sub_W = W_raw[np.ix_(sub_r_idx, sub_c_idx)]
+            sub_r_lbls = [row_labels[i] for i in sub_r_idx]
+            sub_c_lbls = [col_labels[j] for j in sub_c_idx]
+
+            st.markdown(
+                f"### 🔎 Spotlight Slice: `{len(sub_r_idx)} Input Rows × {len(sub_c_idx)} Output Columns`"
+            )
+            sp1, sp2 = st.columns([1.25, 1.0], gap="large")
+            with sp1:
+                fig_sub_hm = go.Figure(
+                    data=go.Heatmap(
+                        z=sub_W,
+                        x=sub_c_lbls,
+                        y=sub_r_lbls,
+                        colorscale="RdBu_r",
+                        zmid=0.0,
+                        text=np.round(sub_W, 2),
+                        texttemplate="%{text}",
+                        colorbar=dict(title="Raw Weight"),
+                    )
+                )
+                fig_sub_hm.update_layout(
+                    title="Filtered Cluster Submatrix Weights",
+                    template="plotly_dark",
+                    paper_bgcolor="rgba(15, 23, 42, 0.65)",
+                    height=max(320, 120 + 34 * len(sub_r_idx)),
+                    yaxis=dict(autorange="reversed"),
+                    margin=dict(t=45, b=25, l=25, r=20),
+                )
+                st.plotly_chart(fig_sub_hm, use_container_width=True, key=f"sub_hm_{model_slug}_{spot_r_cid}_{spot_c_cid}_{cam_ver}")
+
+            with sp2:
+                mean_profile = np.mean(sub_W, axis=0)
+                fig_prof = go.Figure(
+                    go.Bar(
+                        x=sub_c_lbls,
+                        y=mean_profile,
+                        marker_color=["#38bdf8" if v >= 0 else "#f43f5e" for v in mean_profile],
+                        text=[f"{v:+.2f}" for v in mean_profile],
+                        textposition="outside",
+                    )
+                )
+                fig_prof.update_layout(
+                    title="Average Cluster Effect Across Target Outputs",
+                    yaxis_title="Mean Raw Weight",
+                    template="plotly_dark",
+                    paper_bgcolor="rgba(15, 23, 42, 0.65)",
+                    plot_bgcolor="rgba(15, 23, 42, 0.35)",
+                    height=max(320, 120 + 34 * len(sub_r_idx)),
+                    margin=dict(t=45, b=25, l=25, r=20),
+                )
+                st.plotly_chart(fig_prof, use_container_width=True, key=f"sub_prof_{model_slug}_{spot_r_cid}_{spot_c_cid}_{cam_ver}")
+
         # 1. 3D Rotatable Cluster Constellations (Rows & Columns)
         st.markdown("### 1. 3D Rotatable Cluster & Outlier Constellations (Drag to Rotate 360°)")
         cl_3d_1, cl_3d_2 = st.columns(2, gap="large")
@@ -2897,6 +3013,7 @@ with analysis_container:
                 show_radius_halos,
                 f"3D Input Row Constellation ({n_row_clusters} Clusters, R={cluster_radius:.2f})",
                 chart_height=int(chart_height * 0.9),
+                spotlight_cid=spot_r_cid,
             )
             fig_3d_rows.update_layout(uirevision=f"rows_{cam_ver}"); st.plotly_chart(fig_3d_rows, use_container_width=True, key=f"p_3d_rows_{model_slug}_{cam_ver}")
 
@@ -2908,6 +3025,7 @@ with analysis_container:
                 show_radius_halos,
                 f"3D Output Column Constellation ({n_col_clusters} Groups, R={cluster_radius:.2f})",
                 chart_height=int(chart_height * 0.9),
+                spotlight_cid=spot_c_cid,
             )
             fig_3d_cols.update_layout(uirevision=f"cols_{cam_ver}"); st.plotly_chart(fig_3d_cols, use_container_width=True, key=f"p_3d_cols_{model_slug}_{cam_ver}")
 
@@ -2921,6 +3039,7 @@ with analysis_container:
                 cluster_radius,
                 f"2D Input Rows Cluster Plane ({n_row_clusters} Clusters, R={cluster_radius:.2f})",
                 chart_height=int(chart_height * 0.85),
+                spotlight_cid=spot_r_cid,
             )
             fig_2d_rows.update_layout(uirevision=f"p2dr_{cam_ver}")
             st.plotly_chart(fig_2d_rows, use_container_width=True, key=f"p_2d_rows_{model_slug}_{cam_ver}")
@@ -2932,6 +3051,7 @@ with analysis_container:
                 cluster_radius,
                 f"2D Output Columns Cluster Plane ({n_col_clusters} Groups, R={cluster_radius:.2f})",
                 chart_height=int(chart_height * 0.85),
+                spotlight_cid=spot_c_cid,
             )
             fig_2d_cols.update_layout(uirevision=f"p2dc_{cam_ver}")
             st.plotly_chart(fig_2d_cols, use_container_width=True, key=f"p_2d_cols_{model_slug}_{cam_ver}")
@@ -3065,7 +3185,10 @@ with analysis_container:
                 "Impact Mag": np.round(row_cl["magnitudes"], 3),
                 "Outlier?": ["⚠️ OUTLIER" if flag else "Normal" for flag in row_cl["is_outlier"]],
                 "Diagnostic": row_cl["outlier_reason"],
-            }).sort_values(["Cluster", "Impact Mag"], ascending=[True, False])
+            })
+            if spot_r_cid is not None:
+                row_audit = row_audit[row_audit["Cluster"] == f"Cluster #{spot_r_cid}"]
+            row_audit = row_audit.sort_values(["Cluster", "Impact Mag"], ascending=[True, False])
             st.dataframe(row_audit, use_container_width=True, hide_index=True)
 
         with tbl2:
@@ -3076,7 +3199,10 @@ with analysis_container:
                 "Sensitivity Mag": np.round(col_cl["magnitudes"], 3),
                 "Outlier?": ["⚠️ OUTLIER" if flag else "Normal" for flag in col_cl["is_outlier"]],
                 "Diagnostic": col_cl["outlier_reason"],
-            }).sort_values(["Group", "Sensitivity Mag"], ascending=[True, False])
+            })
+            if spot_c_cid is not None:
+                col_audit = col_audit[col_audit["Group"] == f"Group #{spot_c_cid}"]
+            col_audit = col_audit.sort_values(["Group", "Sensitivity Mag"], ascending=[True, False])
             st.dataframe(col_audit, use_container_width=True, hide_index=True)
 
     # -------------------------------------------------------------------------
