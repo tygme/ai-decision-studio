@@ -11,6 +11,7 @@ import streamlit.components.v1 as components
 import plotly.graph_objects as go
 from scipy.optimize import minimize
 from scipy.spatial.distance import pdist, squareform
+from scipy.spatial import ConvexHull
 from scipy.cluster.hierarchy import linkage, fcluster, leaves_list, dendrogram
 
 st.set_page_config(
@@ -659,6 +660,196 @@ def build_3d_cluster_constellation_fig(
         height=chart_height,
         legend=dict(orientation="h", y=-0.06),
         margin=dict(t=50, b=15, l=10, r=10),
+    )
+    return fig
+
+
+def build_2d_cluster_plane_fig(
+    cl_res: dict,
+    labels: list[str],
+    radius_threshold: float,
+    title_str: str,
+    chart_height: int = 500,
+) -> go.Figure:
+    """
+    Build a 2D cluster plane (Latent Mode 1 vs. Latent Mode 2) synchronized with
+    dendrogram cluster assignments, drawing shaded convex-hull shapes, enclosing
+    cluster boundary circles, centroid crosshairs, similarity chords, and outlier markers.
+    """
+    coords_2d = cl_res["coords_3d"][:, :2]
+    c_ids = cl_res["cluster_ids"]
+    outliers = cl_res["is_outlier"]
+    mags = cl_res["magnitudes"]
+    reasons = cl_res["outlier_reason"]
+    dist_mat = cl_res["dist_matrix"]
+    sim_mat = cl_res["sim_matrix"]
+
+    CLUSTER_PALETTE = [
+        "#38bdf8", "#a855f7", "#34d399", "#f59e0b",
+        "#f43f5e", "#22d3ee", "#fb923c", "#818cf8",
+        "#e879f9", "#2dd4bf", "#facc15", "#60a5fa",
+    ]
+
+    def hex_to_rgba(hex_col: str, alpha: float) -> str:
+        h = hex_col.lstrip("#")
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        return f"rgba({r}, {g}, {b}, {alpha:.3f})"
+
+    fig = go.Figure()
+
+    # 1. Draw shaded cluster boundary shapes (convex hulls + enclosing boundary circles)
+    unique_cids = sorted(set(int(c) for c in c_ids))
+    theta_ring = np.linspace(0, 2 * np.pi, 72)
+
+    for cid in unique_cids:
+        member_idx = [i for i, c in enumerate(c_ids) if int(c) == cid]
+        pts = coords_2d[member_idx]
+        col_hex = CLUSTER_PALETTE[(cid - 1) % len(CLUSTER_PALETTE)]
+        centroid = np.mean(pts, axis=0)
+
+        # Compute enclosing radius around cluster centroid so every member sits comfortably inside
+        dists_from_c = np.linalg.norm(pts - centroid, axis=1)
+        enclosing_r = float(np.max(dists_from_c)) + 0.13 if len(member_idx) > 1 else max(0.14, radius_threshold * 0.38)
+
+        # Dashed enclosing boundary circle around the cluster
+        ring_x = centroid[0] + enclosing_r * np.cos(theta_ring)
+        ring_y = centroid[1] + enclosing_r * np.sin(theta_ring)
+        fig.add_trace(
+            go.Scatter(
+                x=ring_x,
+                y=ring_y,
+                mode="lines",
+                fill="toself" if len(member_idx) < 3 else None,
+                fillcolor=hex_to_rgba(col_hex, 0.12) if len(member_idx) < 3 else None,
+                line=dict(color=hex_to_rgba(col_hex, 0.72), width=1.8, dash="dot"),
+                hoverinfo="skip",
+                showlegend=False,
+            )
+        )
+
+        # If 3 or more members are non-collinear, draw a shaded Convex Hull polygon
+        if len(member_idx) >= 3:
+            try:
+                hull = ConvexHull(pts)
+                hull_pts = pts[hull.vertices]
+                # Expand hull slightly outward from centroid for visual breathing room
+                expanded = centroid + 1.14 * (hull_pts - centroid)
+                poly_x = np.append(expanded[:, 0], expanded[0, 0])
+                poly_y = np.append(expanded[:, 1], expanded[0, 1])
+                fig.add_trace(
+                    go.Scatter(
+                        x=poly_x,
+                        y=poly_y,
+                        mode="lines",
+                        fill="toself",
+                        fillcolor=hex_to_rgba(col_hex, 0.16),
+                        line=dict(color=col_hex, width=2.2),
+                        hoverinfo="skip",
+                        name=f"Cluster #{cid} ({len(member_idx)} items)",
+                    )
+                )
+            except Exception:
+                pass
+
+        # Cluster centroid crosshair marker
+        fig.add_trace(
+            go.Scatter(
+                x=[float(centroid[0])],
+                y=[float(centroid[1])],
+                mode="markers+text",
+                text=[f"C{cid}"],
+                textposition="bottom right",
+                textfont=dict(size=10, color=col_hex),
+                marker=dict(symbol="cross-thin", size=11, line=dict(color=col_hex, width=2)),
+                hovertemplate=f"<b>Cluster #{cid} Centroid</b><br>Members: {len(member_idx)}<extra></extra>",
+                showlegend=False,
+            )
+        )
+
+    # 2. Draw pairwise similarity chords within Clustering Radius R
+    for i in range(len(labels)):
+        for j in range(i + 1, len(labels)):
+            if dist_mat[i, j] <= radius_threshold:
+                same_cluster = (c_ids[i] == c_ids[j])
+                edge_col = (
+                    hex_to_rgba(CLUSTER_PALETTE[(int(c_ids[i]) - 1) % len(CLUSTER_PALETTE)], 0.55)
+                    if same_cluster
+                    else "rgba(148, 163, 184, 0.25)"
+                )
+                fig.add_trace(
+                    go.Scatter(
+                        x=[float(coords_2d[i, 0]), float(coords_2d[j, 0])],
+                        y=[float(coords_2d[i, 1]), float(coords_2d[j, 1])],
+                        mode="lines",
+                        line=dict(color=edge_col, width=2.0 if same_cluster else 1.1),
+                        hovertemplate=(
+                            f"<b>{labels[i]} ↔ {labels[j]}</b><br>"
+                            f"Similarity: {sim_mat[i, j]:+.3f}<br>"
+                            f"Distance: {dist_mat[i, j]:.3f}<extra></extra>"
+                        ),
+                        showlegend=False,
+                    )
+                )
+
+    # 3. Plot core nodes (sized by causal leverage, shaped as diamond if outlier)
+    max_m = float(np.max(mags)) if np.max(mags) > 1e-9 else 1.0
+    node_sizes = 13.0 + 20.0 * (mags / max_m)
+
+    fig.add_trace(
+        go.Scatter(
+            x=coords_2d[:, 0],
+            y=coords_2d[:, 1],
+            mode="markers+text",
+            text=[
+                f"[C{c_ids[i]}] {labels[i]} ★" if outliers[i] else f"[C{c_ids[i]}] {labels[i]}"
+                for i in range(len(labels))
+            ],
+            textposition="top center",
+            textfont=dict(size=11, color="#f8fafc"),
+            marker=dict(
+                size=node_sizes,
+                color=[CLUSTER_PALETTE[(int(cid) - 1) % len(CLUSTER_PALETTE)] for cid in c_ids],
+                symbol=["diamond" if outliers[i] else "circle" for i in range(len(labels))],
+                line=dict(
+                    color=["#facc15" if outliers[i] else "#ffffff" for i in range(len(labels))],
+                    width=[2.5 if outliers[i] else 1.3 for i in range(len(labels))],
+                ),
+            ),
+            customdata=np.column_stack([c_ids, np.round(mags, 3), reasons]),
+            hovertemplate=(
+                "<b>%{text}</b><br>"
+                "Dendrogram Cluster: #%{customdata[0]}<br>"
+                "Total Leverage: %{customdata[1]}<br>"
+                "Status: %{customdata[2]}<extra></extra>"
+            ),
+            name="Nodes (Circle=Clustered, ◆=Outlier)",
+        )
+    )
+
+    fig.update_layout(
+        title=title_str,
+        xaxis=dict(
+            title="2D Latent Axis 1 (Primary Variance)",
+            range=[-1.38, 1.38],
+            zeroline=True,
+            zerolinecolor="rgba(148,163,184,0.28)",
+            gridcolor="rgba(148,163,184,0.12)",
+        ),
+        yaxis=dict(
+            title="2D Latent Axis 2 (Orthogonal Contrast)",
+            range=[-1.38, 1.38],
+            zeroline=True,
+            zerolinecolor="rgba(148,163,184,0.28)",
+            gridcolor="rgba(148,163,184,0.12)",
+            scaleanchor="x",
+            scaleratio=1,
+        ),
+        template="plotly_dark",
+        paper_bgcolor="rgba(15, 23, 42, 0.65)",
+        plot_bgcolor="rgba(15, 23, 42, 0.35)",
+        height=chart_height,
+        legend=dict(orientation="h", y=-0.16),
+        margin=dict(t=50, b=55, l=45, r=25),
     )
     return fig
 
@@ -2720,8 +2911,33 @@ with analysis_container:
             )
             fig_3d_cols.update_layout(uirevision=f"cols_{cam_ver}"); st.plotly_chart(fig_3d_cols, use_container_width=True, key=f"p_3d_cols_{model_slug}_{cam_ver}")
 
+        # 1B. Two Dedicated 2D Cluster Planes (Input Rows & Output Columns with Shapes)
+        st.markdown("### 2. 2D Cluster Planes with Enclosing Shapes & Centroids (Dendrogram-Synced)")
+        p2d_1, p2d_2 = st.columns(2, gap="large")
+        with p2d_1:
+            fig_2d_rows = build_2d_cluster_plane_fig(
+                row_cl,
+                row_labels,
+                cluster_radius,
+                f"2D Input Rows Cluster Plane ({n_row_clusters} Clusters, R={cluster_radius:.2f})",
+                chart_height=int(chart_height * 0.85),
+            )
+            fig_2d_rows.update_layout(uirevision=f"p2dr_{cam_ver}")
+            st.plotly_chart(fig_2d_rows, use_container_width=True, key=f"p_2d_rows_{model_slug}_{cam_ver}")
+
+        with p2d_2:
+            fig_2d_cols = build_2d_cluster_plane_fig(
+                col_cl,
+                col_labels,
+                cluster_radius,
+                f"2D Output Columns Cluster Plane ({n_col_clusters} Groups, R={cluster_radius:.2f})",
+                chart_height=int(chart_height * 0.85),
+            )
+            fig_2d_cols.update_layout(uirevision=f"p2dc_{cam_ver}")
+            st.plotly_chart(fig_2d_cols, use_container_width=True, key=f"p_2d_cols_{model_slug}_{cam_ver}")
+
         # 2. Interactive Hierarchical Dendrograms (Rows & Columns)
-        st.markdown("### 2. Hierarchical Clustering Dendrograms (Merge Tree & Radius Cut)")
+        st.markdown("### 3. Hierarchical Clustering Dendrograms (Merge Tree & Radius Cut)")
         dg1, dg2 = st.columns(2, gap="large")
         with dg1:
             fig_dg_rows = build_plotly_dendrogram(
@@ -2745,7 +2961,7 @@ with analysis_container:
             fig_dg_cols.update_layout(uirevision=f"dgc_{cam_ver}"); st.plotly_chart(fig_dg_cols, use_container_width=True, key=f"p_dgc_{model_slug}_{cam_ver}")
 
         # 3. Biclustered Heatmap + 3D Rotatable Joint Biplot
-        st.markdown("### 3. Biclustered Matrix Heatmap & 3D Rotatable Input–Output Biplot")
+        st.markdown("### 4. Biclustered Matrix Heatmap & 3D Rotatable Input–Output Biplot")
         cl_v1, cl_v2 = st.columns([1.15, 1.0], gap="large")
         with cl_v1:
             r_ord = row_cl["leaf_order"]
