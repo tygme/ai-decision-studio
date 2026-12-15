@@ -13,6 +13,7 @@ from scipy.optimize import minimize
 from scipy.spatial.distance import pdist, squareform
 from scipy.spatial import ConvexHull
 from scipy.cluster.hierarchy import linkage, fcluster, leaves_list, dendrogram
+from advanced_suite import SAMPLE_SCENARIOS, render_advanced_suite
 
 st.set_page_config(
     page_title="General-Purpose Neural Matrix & 3D Clustering Studio",
@@ -2372,7 +2373,7 @@ st.markdown(
 with st.sidebar:
     st.header("1. Universal Matrix CSV Source")
     local_csvs = discover_local_csvs()
-    source_options = ["Upload CSV File..."] + [f"Local: {fn}" for fn in local_csvs] + ["Create Blank Custom Matrix"]
+    source_options = ["Upload CSV File..."] + [f"Sample: {k}" for k in SAMPLE_SCENARIOS.keys()] + [f"Local: {fn}" for fn in local_csvs] + ["Create Blank Custom Matrix"]
     selected_source_mode = st.selectbox("Select Matrix Source", source_options, index=0)
 
     uploaded_csv = None
@@ -2387,7 +2388,11 @@ with st.sidebar:
         )
         if uploaded_csv is not None:
             source_label = uploaded_csv.name
-    elif selected_source_mode.startswith("Local: "):
+    elif selected_source_mode.startswith("Sample: "):
+        source_label = selected_source_mode.replace("Sample: ", "", 1)
+    elif selected_source_mode.startswith("Sample: "):
+    raw_bytes = SAMPLE_SCENARIOS[source_label].encode("utf-8")
+elif selected_source_mode.startswith("Local: "):
         fname = selected_source_mode.replace("Local: ", "", 1)
         source_label = fname
     else:
@@ -2661,7 +2666,7 @@ if log_snap_clicked:
     st.toast("Saved current slider snapshot to session log!", icon="📌")
 
 with analysis_container:
-    tab_copilot, tab_cluster, tab_sculpt, tab_3d, tab_inv, tab_live, tab_weights, tab_logs = st.tabs([
+    tab_copilot, tab_cluster, tab_sculpt, tab_3d, tab_inv, tab_live, tab_weights, tab_adv, tab_logs = st.tabs([
         "🎙️ Voice & AI Copilot",
         "🧬 3D Clustering & Dendrograms",
         "🏔️ 3D Sculptable Heatmap",
@@ -2669,6 +2674,7 @@ with analysis_container:
         "🎯 Inverse Optimizer",
         "📊 Live & Tornado",
         "✏️ Matrix & CSV",
+        "🚀 Strategy & Stress-Test Suite",
         "📜 History Log",
     ])
 
@@ -3800,6 +3806,34 @@ with analysis_container:
                 summary="Edited raw matrix cell values in table editor.",
             )
             st.rerun()
+
+    # -------------------------------------------------------------------------
+    # TAB 8A: EXECUTIVE STRATEGY, PARETO, MONTE CARLO & SCENARIO SUITE
+    # -------------------------------------------------------------------------
+    with tab_adv:
+        render_advanced_suite(
+            model_slug=model_slug,
+            header_tag=header_tag,
+            row_labels=row_labels,
+            col_labels=col_labels,
+            W_raw=W_raw,
+            W_norm=W_norm,
+            W_csv_orig=W_csv_orig,
+            input_values=input_values,
+            y_out=y_out,
+            in_min=in_min,
+            in_max=in_max,
+            activation_fn=activation_fn,
+            gain=float(gain),
+            norm_mode=norm_mode,
+            use_gemini_ai=bool(use_gemini_ai),
+            model_state_key=model_state_key,
+            forward_neural_pass=forward_neural_pass,
+            normalize_weights=normalize_weights,
+            parse_structured_matrix_csv=parse_structured_matrix_csv,
+            compute_matrix_clustering=compute_matrix_clustering,
+            append_experiment_log=append_experiment_log,
+        )
 
     # -------------------------------------------------------------------------
     # TAB 8: PERSISTENT SESSION HISTORY, REPLAY & AUDIT LOG EXPORT
