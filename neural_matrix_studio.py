@@ -2390,9 +2390,7 @@ with st.sidebar:
             source_label = uploaded_csv.name
     elif selected_source_mode.startswith("Sample: "):
         source_label = selected_source_mode.replace("Sample: ", "", 1)
-    elif selected_source_mode.startswith("Sample: "):
-    raw_bytes = SAMPLE_SCENARIOS[source_label].encode("utf-8")
-elif selected_source_mode.startswith("Local: "):
+    elif selected_source_mode.startswith("Local: "):
         fname = selected_source_mode.replace("Local: ", "", 1)
         source_label = fname
     else:
@@ -2505,6 +2503,8 @@ if selected_source_mode == "Upload CSV File...":
             "- **Cells `(4,2)` to `(3+N_rows, 1+N_cols)`**: Numeric weight values"
         )
         st.stop()
+elif selected_source_mode.startswith("Sample: "):
+    raw_bytes = SAMPLE_SCENARIOS[source_label].encode("utf-8")
 elif selected_source_mode.startswith("Local: "):
     fpath = os.path.join(PROJECTS_DIR, source_label)
     with open(fpath, "rb") as f:
